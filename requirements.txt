@@ -1,0 +1,7 @@
+fastapi[standard]
+uvicorn
+python-socketio[asgi]
+redis
+requests
+google-generativeai
+python-dotenv
