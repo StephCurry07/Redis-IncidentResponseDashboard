@@ -39,6 +39,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 
+
 type Incident = {
   id?: string
   key?: string
@@ -118,6 +119,16 @@ export default function IncidentDashboard() {
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [timeRange, setTimeRange] = useState<"24h" | "7d" | "30d" | "all">("7d")
 
+  const [searchTerm, setSearchTerm] = useState(query);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      loadIncidents(baseUrl, searchTerm);
+    }, 300); // wait 300ms after typing
+
+    return () => clearTimeout(timeout);
+  }, [searchTerm]);
+
   // Filters are derived from data; default: all on
   const allSeverities = useMemo(() => {
     const s = new Set<string>()
@@ -167,23 +178,37 @@ export default function IncidentDashboard() {
 
   // Fetch incidents once base URL is available.
   // useEffect with cleanup prevents race conditions if baseUrl changes rapidly [^1].
-  async function loadIncidents(currentBase: string) {
-    setLoading(true)
-    setError(null)
+  async function loadIncidents(currentBase: string, searchText?: string) {
+    setLoading(true);
+    setError(null);
+  
     try {
-      const res = await fetch(`${currentBase}/incidents`)
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const data = (await res.json()) as Incident[]
-      setIncidents(Array.isArray(data) ? data : [])
-      setSelected({})
-      setVisible(20)
+      const params = new URLSearchParams();
+  
+      if (searchText && searchText.trim()) params.set("q", searchText.trim());
+      const activeSeverities = Object.keys(sevFilter).filter(k => sevFilter[k]);
+      if (activeSeverities.length === 1) params.set("severity", activeSeverities[0]);
+  
+      const activeStatuses = Object.keys(statusFilter).filter(k => statusFilter[k]);
+      if (activeStatuses.length === 1) params.set("status", activeStatuses[0]);
+  
+      params.set("limit", visible.toString());
+  
+      const res = await fetch(`${currentBase}/search?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  
+      const data = await res.json();
+      setIncidents(Array.isArray(data) ? data : []);
+      setSelected({});
     } catch (err: any) {
-      setError(err?.message ?? "Failed to load incidents")
+      setError(err?.message ?? "Failed to load incidents");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
-
+  
+  
+  
   useEffect(() => {
     if (!apiUrl) return;
   
@@ -212,6 +237,14 @@ export default function IncidentDashboard() {
         setIncidents((prev) =>
           prev.map((inc) => (inc.key === data.key ? { ...inc, status: "Resolved" } : inc))
         );
+    });
+
+    socket.on("status_update", (data) => {
+      setIncidents((prev) =>
+        prev.map((inc) =>
+          inc.key === data.key ? { ...inc, status: data.status } : inc
+        )
+      );
     });
   
     return () => {
@@ -450,10 +483,10 @@ export default function IncidentDashboard() {
             <div className="relative w-full md:max-w-sm">
               <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                value={query}
+                value={searchTerm}
                 onChange={(e) => {
-                  setQuery(e.target.value)
-                  setVisible(20)
+                  setSearchTerm(e.target.value);
+                  setVisible(20);
                 }}
                 placeholder="Search incidents, services, owners, tags..."
                 className="pl-8"
@@ -800,6 +833,7 @@ export default function IncidentDashboard() {
           )}
         </SheetContent>
       </Sheet>
+
     </div>
   )
 }
